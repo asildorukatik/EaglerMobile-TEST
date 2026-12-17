@@ -1,37 +1,154 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Eagler mobile compatibility v2</title><style>
-:root{color-scheme:dark;font:16px system-ui;background:#131713;color:#f1f5ef}body{max-width:720px;margin:auto;padding:24px}h1{font-size:1.65rem}h2{font-size:1.15rem}section{border:1px solid #414c40;border-radius:12px;padding:18px;margin:16px 0;background:#1b221b}button,a.action{font:inherit;background:#93c97e;color:#10210c;border:0;border-radius:8px;padding:12px 16px;display:inline-block;text-decoration:none;cursor:pointer}input{font:16px system-ui;max-width:100%;padding:10px;margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101410;padding:12px;border-radius:8px}p{line-height:1.5;color:#d0dacd}small{color:#bac5b7}button:disabled{opacity:.4}.touch{height:85px;border:1px dashed #80947b;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none}</style></head><body><h1>Eagler mobile compatibility v2</h1><p>Standalone diagnostic and local offline-client patcher. No game files are included or uploaded.</p><section><h2>1. Browser capabilities</h2><pre id="results">Testing…</pre><button id="copy">Copy results</button></section><section><h2>2. Touch and keyboard</h2><div class="touch" id="touch">Tap here once (touch only; no keyboard expected)</div><label for="keyboard">Tap once to open the system keyboard:</label><br><input id="keyboard" type="text" placeholder="Type a few letters" autocomplete="off"><p>Close the keyboard between tests. Try each button once, then type a few letters if the keyboard opens.</p><div style="display:flex;flex-wrap:wrap;gap:8px"><button id="focus-click">A — Click focus</button><button id="focus-up">B — Pointer-up focus</button><button id="focus-end">C — Touch-end focus</button></div><label for="proxy" style="display:block;margin-top:12px">Shared native input (also tappable directly)</label><input id="proxy" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here"><button id="close-keyboard">Close keyboard</button><pre id="events">No input yet.</pre><button id="copy-events">Copy test log</button></section><section><h2>3. Instrument an existing standalone client</h2><p>Choose an unzipped Eaglercraft JavaScript offline HTML that you obtained separately. The patch inserts a lightweight error/reload journal before the game scripts, plus CSS to disable page scrolling and overscroll. It does not change game logic, remove the in-game touch buttons, force the keyboard, or fix WASM compatibility.</p><input id="file" type="file" accept=".html,.htm,text/html"><br><button id="patch" disabled>Make diagnostic client</button><p id="status" role="status"></p><small>Run the resulting HTML from an appropriate local web server or hosting you have permission to use. The game page has no external wrapper; a small diagnostic button opens the journal. Existing game saves are tied to their original origin; export them first.</small></section><script>
-'use strict';
-const $=id=>document.getElementById(id);
-const yes=v=>v?'YES':'NO';
-const caps=[];
-function add(k,v){caps.push(k+': '+v)}
-add('Browser',navigator.userAgent);add('Touch points',navigator.maxTouchPoints||0);add('Screen',screen.width+' × '+screen.height+'; DPR '+devicePixelRatio);
-add('WebAssembly',yes(typeof WebAssembly==='object'));
-let gc=false;try{gc=WebAssembly.validate(Uint8Array.of(0,97,115,109,1,0,0,0,1,3,1,95,0))}catch(e){}add('WASM GC (minimal struct module)',yes(gc));
-add('JSPI promising',yes(typeof WebAssembly!=='undefined'&&typeof WebAssembly.promising==='function'));
-add('JSPI Suspending',yes(typeof WebAssembly!=='undefined'&&typeof WebAssembly.Suspending==='function'));
-for(const name of ['webgl2','webgl']){let gl;try{gl=document.createElement('canvas').getContext(name);add(name,yes(!!gl));if(gl)gl.getExtension('WEBGL_lose_context')?.loseContext()}catch(e){add(name,'ERROR '+e.message)}}
-try{localStorage.setItem('eag-mobile-test','1');localStorage.removeItem('eag-mobile-test');add('Local storage','YES')}catch(e){add('Local storage','NO '+e.message)}
-$('results').textContent=caps.join('\n');$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('results').textContent+'\n'+$('events').textContent);$('copy').textContent='Copied'}catch(e){$('copy').textContent='Select and copy the text'}};
-let events=[];function log(t){events.push(new Date().toLocaleTimeString()+' '+t);if(events.length>100)events.shift();$('events').textContent=events.slice(-30).join('\n')}
-let taps=0;$('touch').addEventListener('pointerdown',e=>{taps++;log('touch-only pointerdown '+e.pointerType+' #'+taps);$('touch').textContent='Touch count: '+taps+' (keyboard not expected)'});$('touch').addEventListener('click',()=>log('touch-only click'));
-for(const id of ['keyboard','proxy']){const el=$(id);el.addEventListener('focus',()=>log(id+' focused'));el.addEventListener('blur',()=>log(id+' blurred'));el.addEventListener('input',()=>log(id+' input received; length '+el.value.length));}
-let attempt='none';function tryFocus(label){attempt=label;log(label+' user activation='+String(navigator.userActivation?.isActive));$('proxy').focus({preventScroll:true});log(label+' activeElement='+document.activeElement?.id);}
-$('focus-click').addEventListener('click',()=>tryFocus('A click'));
-$('focus-up').addEventListener('pointerup',()=>tryFocus('B pointerup'));
-$('focus-end').addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();tryFocus('C touchend')},{passive:false});
-$('close-keyboard').addEventListener('click',()=>{document.activeElement?.blur();attempt='none';log('close keyboard')});
-let resizeTimer;window.visualViewport?.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>log('viewport settled: '+Math.round(window.visualViewport.height)+'px; test '+attempt),250)});
-$('copy-events').onclick=async()=>{try{await navigator.clipboard.writeText(caps.join('\n')+'\n'+events.join('\n'));$('copy-events').textContent='Copied'}catch(e){$('copy-events').textContent='Select and copy log manually'}};
-function journal(){
-'use strict';const key='doruk-eag-diagnostic-v1';let entries=[];try{entries=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(entries))entries=[]}catch(e){entries=[]}
-function log(msg){entries.push(new Date().toISOString()+' '+String(msg).slice(0,500));entries=entries.slice(-60);try{localStorage.setItem(key,JSON.stringify(entries))}catch(e){}if(panel&&panel.style.display==='block')output.textContent=entries.join('\n')}
-let panel=null,output=null;const nav=performance.getEntriesByType?.('navigation')?.[0];log('START navigation='+ (nav?.type||'unknown')+' JSPI='+ (typeof WebAssembly!=='undefined'&&typeof WebAssembly.promising==='function'));
-window.addEventListener('error',e=>log('ERROR '+(e.message||e.target?.tagName||'resource error')),true);window.addEventListener('unhandledrejection',e=>log('PROMISE '+String(e.reason)));window.addEventListener('pagehide',e=>log('PAGEHIDE persisted='+e.persisted));window.addEventListener('pageshow',e=>log('PAGESHOW persisted='+e.persisted));document.addEventListener('visibilitychange',()=>log('VISIBILITY '+document.visibilityState));window.addEventListener('webglcontextlost',()=>log('WEBGL CONTEXT LOST'),true);
-let ticks=0;setInterval(()=>{if(document.visibilityState==='visible'){ticks++;if(ticks%3===0)log('ALIVE')}},5000);
-function mount(){const root=document.createElement('div');root.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 4px);right:calc(env(safe-area-inset-right,0px) + 4px);z-index:2147483647;font:12px system-ui;';const btn=document.createElement('button');btn.textContent='DIAG';btn.style.cssText='background:#222;color:#ddd;border:1px solid #666;padding:5px 7px;border-radius:5px;';panel=document.createElement('div');panel.style.cssText='display:none;position:fixed;inset:12% 5%;background:#141414;color:#fff;padding:12px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;user-select:text;-webkit-user-select:text;';const close=document.createElement('button');close.textContent='Close';const copy=document.createElement('button');copy.textContent='Copy log';output=document.createElement('pre');output.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:12px monospace';close.onclick=()=>panel.style.display='none';copy.onclick=async()=>{try{await navigator.clipboard.writeText(entries.join('\n'));copy.textContent='Copied'}catch(e){copy.textContent='Select log manually'}};btn.onclick=()=>{panel.style.display=panel.style.display==='block'?'none':'block';output.textContent=entries.join('\n')};panel.append(close,copy,output);root.append(btn,panel);document.body.append(root);for(const name of ['pointerdown','pointerup','touchstart','touchend','mousedown','mouseup','click','keydown','keyup'])root.addEventListener(name,e=>e.stopPropagation());}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
-}
-$('file').onchange=()=>{$('patch').disabled=!$('file').files.length;$('status').textContent=''};
-$('patch').onclick=async()=>{const file=$('file').files[0];if(!file)return;$('patch').disabled=true;try{$('status').textContent='Reading file…';const html=await file.text();if(!/<head\b[^>]*>/i.test(html))throw Error('No HTML head found. Use a standalone offline HTML file.');if(html.includes('doruk-eag-diagnostic-v1'))throw Error('This file already contains the diagnostic patch.');const injection='<style id="doruk-mobile-shell">html,body{overscroll-behavior:none;overflow:hidden;}canvas{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none;}</style><scr'+'ipt id="doruk-mobile-journal">('+journal.toString()+')();</scr'+'ipt>';const patched=html.replace(/<head\b[^>]*>/i,m=>m+'\n'+injection+'\n');const url=URL.createObjectURL(new Blob([patched],{type:'text/html'}));const a=document.createElement('a');a.href=url;a.download=file.name.replace(/\.html?$/i,'')+'-diagnostic.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);$('status').textContent='Diagnostic copy created. Original unchanged.'}catch(e){$('status').textContent='Failed: '+e.message}finally{$('patch').disabled=false}};
-</script></body></html>
+<!DOCTYPE html>
+
+
+
+<!--
+
+This file is from 12/09/2026, there is no official eagler download link anymore, check the websites and discords of your favorite eagler servers for new versions
+
+Be aware that some server owners are lazy and do not update their client regularly
+
+Compile it yourself here: https://gitlab.com/lax1dude/eaglercraftx-1.8/
+
+-->
+
+
+
+
+
+
+
+
+
+
+
+
+
+<html style="width:100%;height:100%;background-color:black;">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0" />
+<meta name="description" content="EaglercraftX 1.8 Offline" />
+<meta name="keywords" content="eaglercraft, eaglercraftx, minecraft, 1.8, 1.8.8" />
+<title>Eaglercraft Mobile 1.8.8 - Preview 0.1</title>
+<meta property="og:locale" content="en-US" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="EaglercraftX 1.8 Offline" />
+<meta property="og:description" content="this file is not a website, whoever uploaded it to this URL is a dumbass" />
+<script type="text/javascript">
+"use strict";
+
+// %%%%%%%%% launch options %%%%%%%%%%%%
+
+window.eaglercraftXOpts = {
+	container: "game_frame",
+	worldsDB: "worlds",
+	singleThreadMode: /(?:[?&]singlethread=1(?:&|$))/.test(window.location.search),
+	relays: [
+		{ addr: "wss://relay.eaglercraft.net/", comment: "Eaglercraft Shared World Relay", primary: true }
+	]
+};
+
+// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+</script>
+<style id="mobile-compat-style">
+html,body{overscroll-behavior:none!important;overflow:hidden!important;background:#111!important}
+body{position:fixed!important;inset:0;width:100%!important;height:100%!important;margin:0!important;-webkit-tap-highlight-color:transparent}
+canvas,._eaglercraftX_keyboard_open_zone{touch-action:none!important;-webkit-touch-callout:none!important;user-select:none!important;-webkit-user-select:none!important}
+._eaglercraftX_text_input_wrapper{position:fixed!important;top:2px!important;left:2px!important;right:auto!important;bottom:auto!important;width:4px!important;height:4px!important;z-index:1000!important;opacity:.02!important;pointer-events:none!important}
+._eaglercraftX_text_input_element{position:absolute!important;inset:0!important;width:4px!important;height:4px!important;font-size:16px!important;opacity:1!important;pointer-events:none!important}
+#em-report{position:fixed;inset:0;z-index:2147483647;background:#141a20;color:white;padding:18px;box-sizing:border-box;font:15px system-ui;overflow:auto;touch-action:pan-y;user-select:text;-webkit-user-select:text}
+#em-report pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px monospace}#em-report button{font:inherit;padding:10px;margin:4px;background:#303c47;color:white;border:1px solid #7a8c99;border-radius:5px}
+</style>
+<script id="mobile-compat-journal">
+(()=>{ 'use strict';
+const KEY='eagler-mobile-188-journal-v1';let previous=null;try{previous=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
+const session={version:'1.8.8 mobile preview 0.1',started:new Date().toISOString(),mode:location.search.includes('singlethread=1')?'single thread':'default',state:'boot',events:[]};
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(session))}catch(e){}};
+const mark=(event,detail)=>{session.events.push({at:new Date().toISOString(),event,detail:detail==null?'':String(detail).slice(0,240)});if(session.events.length>50)session.events.shift();persist()};
+mark('start',navigator.userAgent);if(previous)mark('previous session',previous.state+' / '+previous.started);
+const err=e=>String(e&&e.name||'Error')+': '+String(e&&e.message||e||'unknown').replace(/https?:\/\/\S+|wss?:\/\/\S+/g,'[URL]');
+window.addEventListener('error',e=>{if(e.error||e.message){session.state='error';mark('error',err(e.error||e.message))}},true);
+window.addEventListener('unhandledrejection',e=>{session.state='error';mark('unhandled rejection',err(e.reason))});
+window.addEventListener('pagehide',e=>{session.state='pagehide';mark('pagehide',e.persisted?'cached':'not cached')});
+document.addEventListener('visibilitychange',()=>{mark('visibility',document.visibilityState)});
+window.addEventListener('pageshow',e=>mark('pageshow',e.persisted?'cached':'normal'));
+document.addEventListener('webglcontextlost',()=>{session.state='context lost';mark('WebGL context lost')},true);
+document.addEventListener('webglcontextrestored',()=>mark('WebGL context restored'),true);
+document.addEventListener('focusin',e=>{if(e.target.classList.contains('_eaglercraftX_text_input_element'))mark('game keyboard focus')});
+document.addEventListener('focusout',e=>{if(e.target.classList.contains('_eaglercraftX_text_input_element'))mark('game keyboard blur')});
+let lastTouch=null;const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+// Ignore only synthetic compatibility mouse events immediately following a canvas touch.
+document.addEventListener('touchend',e=>{if(e.target instanceof HTMLCanvasElement&&e.changedTouches.length){const t=e.changedTouches[0];lastTouch={t:performance.now(),x:t.clientX,y:t.clientY}}},{capture:true,passive:true});
+for(const type of ['mousedown','mouseup','click'])document.addEventListener(type,e=>{if(!ios||!(e.target instanceof HTMLCanvasElement))return;const synth=e.sourceCapabilities?.firesTouchEvents===true||(lastTouch&&performance.now()-lastTouch.t<650&&Math.hypot(e.clientX-lastTouch.x,e.clientY-lastTouch.y)<22);if(synth){e.preventDefault();e.stopImmediatePropagation()}},true);
+let canvasFound=false,crashFound=false;const check=()=>{if(!canvasFound&&document.querySelector('canvas')){canvasFound=true;session.state='canvas created';mark('game canvas created')}if(!crashFound&&document.querySelector('._eaglercraftX_crash_element')){crashFound=true;session.state='game crash screen';mark('game crash screen detected')}};
+const show=()=>{let panel=document.getElementById('em-report');if(panel)return;panel=document.createElement('section');panel.id='em-report';const h=document.createElement('h2');h.textContent='Eagler Mobile – crash journal';const p=document.createElement('p');p.textContent='Previous session is useful after a reload or crash. No chat, passwords, or world contents are collected.';const pre=document.createElement('pre');pre.textContent=JSON.stringify({previous,current:session},null,2);const copy=document.createElement('button');copy.textContent='Copy report';copy.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);copy.textContent='Copied'}catch(e){const t=document.createElement('textarea');t.value=pre.textContent;panel.appendChild(t);t.select();copy.textContent='Select and copy manually'}};const close=document.createElement('button');close.textContent='Close';close.onclick=()=>panel.remove();panel.append(h,p,copy,close,pre);document.body.append(panel)};
+window.EaglerMobileDiagnostics={show,mark};
+document.addEventListener('DOMContentLoaded',()=>{check();new MutationObserver(check).observe(document.body,{childList:true,subtree:true});if(location.search.includes('diagnostics=1'))show();let button=document.createElement('button');button.textContent='⋯';button.title='Crash diagnostics (hold to open)';button.setAttribute('aria-label','Crash diagnostics');button.style.cssText='position:fixed;right:4px;bottom:4px;z-index:2147483646;width:28px;height:22px;background:#222a;color:#fff;border:1px solid #7778;border-radius:4px;font:14px system-ui;opacity:.65;touch-action:manipulation';button.addEventListener('click',show);document.documentElement.appendChild(button)});
+// Keep the report small. A heartbeat detects abrupt termination even when pagehide never fires.
+setInterval(()=>{session.heartbeat=new Date().toISOString();persist()},15000);
+})();
+</script>
+<script src="./classes.js"></script>
+<script>window.eaglercraftXClientScriptURL = new URL("./classes.js", document.baseURI).href;</script>
+<script type="text/javascript">
+"use strict";
+(function(){
+	window.eaglercraftXOpts.assetsURI = "./assets.epk";
+
+	var launchInterval = -1;
+	var launchCounter = 1;
+	var launchCountdownNumberElement = null;
+	var launchCountdownProgressElement = null;
+	var launchSkipCountdown = false;
+
+	var launchNow = function() {
+		var el = document.getElementById("launch_countdown_screen");
+		if(el && el.parentNode) el.parentNode.removeChild(el);
+		document.body.style.backgroundColor = "black";
+		main();
+	};
+
+	var launchTick = function() {
+		launchCountdownNumberElement.innerText = "" + Math.floor(6.0 - launchCounter * 0.06);
+		launchCountdownProgressElement.style.width = "" + launchCounter + "%";
+		if(++launchCounter > 100 || launchSkipCountdown) {
+			clearInterval(launchInterval);
+			launchNow();
+		}
+	};
+
+	window.addEventListener("load", function() {
+		if(launchSkipCountdown || (window.eaglercraftXOpts && window.eaglercraftXOpts.launchSkipCountdown === true)) {
+			launchNow();
+			return;
+		}
+		launchCountdownNumberElement = document.getElementById("launchCountdownNumber");
+		launchCountdownProgressElement = document.getElementById("launchCountdownProgress");
+		launchInterval = setInterval(launchTick, 50);
+		document.getElementById("skipCountdown").addEventListener("click", function() {
+			clearInterval(launchInterval);
+			launchNow();
+		});
+		document.getElementById("bootMenu").addEventListener("click", function() {
+			clearInterval(launchInterval);
+			window.eaglercraftXOpts.showBootMenuOnLaunch = true;
+			launchNow();
+		});
+	});
+})();
+</script>
+<link type="image/png" rel="shortcut icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAAFiUAABYlAUlSJPAAAAR/SURBVEhLtZXZK3ZRFMYPcqXc+gv413DHxVuGIpIhkciQWaRccCNjSCkligwXSOZ5nmfv9zvn2e8+58V753sudmuvvdZ61l5r7XOc8H+GS/D19aUNkPz5+aktQH5/f//4+LBKZKuRkpUtQjCUYG5gD2T38vLy/PwsDfL9/f3Dw8PT05M0b29vnKLhCKCBT4L4gvBLBIei4//4+Hh1dUVEQutUuLu7E83FxQUGnKLBWKfQaA3S+AREVxaEOD8/Pzk50XpzcyMDcH19zdZG3N3d3dzc3Nvb01aX5pQUpQGGQJxcQpfNysoKhUIdHR1o1tbWbInYAgxIPDMzMy8vLzc3FxqOdMoRqwJK8G8ALUYIhHMiSEhIwI6CyIb0qQzC4eGhsXCc1tZWnZIEKzdQJQSXgKxfX18RCM3Z5eWlcfVAxKOjo+Pj49PTU88lTOk2NjbMsePc3t6SAfcgFdszOyMuAdeBg0CQi2lhYUHOeOLDCisN8FzcPFZXV3t7ezHY3t5GQ+6it+2xMASsKhEEWKsmRLRBBUpPvpJ/TpFKFBwKYAiITmicsbYhdHfJAltqhUCVsCQhwslmeXmZxiBQT9c0Ar9E2O3v72sYSE0N1yQArkKy0kBMXLqlZqIZHR3t6empqqqSDcBdhXEJSJ/bUc3q6uq+vj629GB9fR1WsLW1NTs7u7S0RN2locMjIyOEm5ubQ7+4uJienk4/+vv77Y1hwhLBEKhwWHitdVFfX9/Y2Gg2HuLi4owUAysrK8yCG97rh0+ApP5Q2ZycHFlPTExUVFRIBvn5+WhKSkp2dnaMKhptbW2426GgQ/rwuAQCZ1hwFayLiork9hMFBQV1dXVmE0BLS4vqw3QFB8kn4IAxoGPkYpxi4FeDmpqas7Mz4pClAgqGwD48rjY2NmacYqC0tJQ1KSlJWyE5OZkpUKkBAxZVIntAoZh04+Q48fHxPNGBgYHExMT29naj9cBodnZ2mo3jlJWVMeW2OGQck4B1amqqoaGhqamJjx2lGxwcpL0mUgR8fJhsWqJtSkoKU2SbHHUDpkhPBujd8xuQG6PJRM/Pz09PT7O1NNnZ2Tw3fgZkXVhYKCUlUhBATP+hCVyKZGky17RV0g04laayslJ6hlVeFHB4eFhKaogGd0LxtmTgE+hbhKDnPjMzgw8E3qGL2tpaBWpubjYqj2BoaEj6rq4uNATRZ0ZwCbiL6gXEzINk5vCBQJ9rMD4+rkA8QNK036uDg4Py8vLu7m680KjIBNR3zBDoWQM1g98snyB+VSoRW8C/UwR81/SvhgNj9JOTkwwVERUdRBEI0BAdLRVERkhLS8vIyEDQlrsTPTU1lVFhKxARvZgUlFLbegCf4BvIsbi4mIg4E5EogIHhiKCMtU0WUFiVy06j5fAJIDdSBDQw+PegDfBRcbOPwH4F9LuFWIIQdQNKwWqzIE0aoFUaBsw+SQuFw0uNtC9A+F4i3QNrbg3IDn+SAsHh+wYiEpeyBEMLv/cAO6KzAijxxB+Y4wisBhssJUhjEbPJf4Nw+B+JXqLW3bw+wQAAAABJRU5ErkJggg==" />
+</head>
+<body style="margin:0px;width:100%;height:100%;overflow:hidden;background-color:white;" id="game_frame">
+<div style="margin:0px;width:100%;height:100%;font-family:sans-serif;display:flex;align-items:center;user-select:none;" id="launch_countdown_screen">
+<div style="margin:auto;text-align:center;">
+<h1>This file is from <span style="color:#AA0000;">12/09/2026</span></h1>
+<h2>Game will launch in <span id="launchCountdownNumber">5</span>...</h2>
+<div style="border:2px solid black;width:100%;height:15px;padding:1px;margin-bottom:20vh;"><div id="launchCountdownProgress" style="background-color:#555555;width:0%;height:100%;"></div>
+<p style="margin-top:30px;"><button id="skipCountdown" autofocus>Skip Countdown</button>&emsp;<button id="bootMenu">Enter Boot Menu</button></p></div>
+</div>
+</div>
+</body>
+</html>
